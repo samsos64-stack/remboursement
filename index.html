@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2447a8"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<title>Mon remboursement</title>
+<style>
+/* Un carnet à une colonne : reste à payer, ajout, historique */
+:root{--bg:#f3f5f8;--card:#fff;--fg:#172033;--muted:#5b657a;--line:#d9dfea;--ink:#2447a8;--on:#fff;--ok:#1d7a4f;--bad:#a82a2a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#111520;--card:#1a2030;--fg:#e9edf6;--muted:#a1abc0;--line:#2e374c;--ink:#8eaaff;--on:#0d1224;--ok:#69cf9d;--bad:#ff9c9c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#111520;--card:#1a2030;--fg:#e9edf6;--muted:#a1abc0;--line:#2e374c;--ink:#8eaaff;--on:#0d1224;--ok:#69cf9d;--bad:#ff9c9c;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:480px;margin:auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+h1{font-size:1.1rem;margin:0}h2{font-size:1rem;margin:0}
+section,form{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.big{font-size:2.6rem;font-weight:750;color:var(--ink)}
+.sub{color:var(--muted);font-size:.9rem}
+progress{width:100%;height:12px;accent-color:var(--ok)}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--muted);flex:1;min-width:0}
+input,select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);min-width:0;width:100%;box-sizing:border-box}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;padding:12px;border-radius:8px;border:1px solid var(--ink);background:var(--ink);color:var(--on);cursor:pointer}
+button.alt{background:none;color:var(--ink);padding:6px 10px;font-size:.85rem}
+button.del{background:none;color:var(--bad);border-color:var(--bad);padding:6px 10px;font-size:.85rem}
+button:disabled{opacity:.5}
+.scroll{overflow-x:auto;margin:0 -8px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;white-space:nowrap}
+th,td{padding:9px 3px;border-bottom:1px solid var(--line);text-align:right}
+th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+td[colspan]{text-align:left}
+td:nth-child(3){color:var(--bad)}td:nth-child(4){color:var(--ok)}td:last-child{font-weight:700}
+td:first-child>button{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;padding:4px 0}
+td:first-child>button:focus-visible{outline:2px solid var(--ink)}
+.acts{display:flex;gap:8px;margin-top:8px}
+.refrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:4px 0}.refrow>div{min-width:0;overflow-wrap:anywhere}
+#msg{min-height:1.4em;margin:0}
+body{margin:0}[hidden]{display:none!important}
+</style>
+</head><body>
+<main>
+<h1>Mon remboursement</h1>
+<p id="msg" role="status"></p>
+<section id="vide" hidden><h2>Charge tes données</h2><div class="sub">Choisis ton fichier de sauvegarde. Il reste sur ton téléphone.</div><label>Fichier de sauvegarde<input type="file" class="fichier" accept=".json,.txt,application/json"></label></section>
+<div id="app" hidden style="display:flex;flex-direction:column;gap:16px">
+<section id="refbox" hidden>
+<h2>Référence du virement</h2>
+<div id="refs"></div>
+<button type="button" class="alt" id="refedit">Corriger la référence</button>
+</section>
+<section>
+<div class="sub">Reste à rembourser</div>
+<div class="big" id="reste"></div>
+<progress id="bar" max="1" value="0" aria-label="Part remboursée"></progress>
+<div id="paye"></div>
+</section>
+<form id="form" novalidate>
+<h2 id="ftitle">Ajouter un versement</h2>
+<div class="row"><label>Montant (€)<input id="montant" inputmode="decimal" autocomplete="off"></label><label>Date exacte du virement<input id="date" type="date"></label></div>
+<div class="row"><label>Mois concerné<select id="mm"></select></label><label>Année<input id="aa" inputmode="numeric" maxlength="4"></label></div>
+<button id="save">Ajouter</button>
+<button type="button" class="alt" id="cancel" hidden>Annuler la modification</button>
+</form>
+<section><h2 id="htitle">Livre de comptes</h2><div class="sub">Montants en euros. Touche un mois pour corriger ou supprimer la ligne.</div>
+<div class="scroll"><table><thead><tr><th>Mois</th><th>Date</th><th>Débit</th><th>Crédit</th><th>Solde</th></tr></thead><tbody id="list"></tbody></table></div></section>
+<section><h2>Sauvegarde</h2><div class="sub">Tes données sont seulement sur ce téléphone. Après chaque versement, fais une sauvegarde et mets-la en lieu sûr.</div>
+<button type="button" id="export">Sauvegarder mes données</button>
+<label>Restaurer une sauvegarde<input type="file" class="fichier" accept=".json,.txt,application/json"></label>
+<div id="confirm" hidden><div>Remplacer les données actuelles par ce fichier ?</div><div class="acts"><button type="button" class="del" id="oui">Remplacer</button><button type="button" class="alt" id="non">Annuler</button></div></div></section>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const eur=c=>(c/100).toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const fr=d=>d.split('-').reverse().join('/');
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const parse=s=>{s=s.replace(/[\s€]/g,'').replace(',','.');return /^\d+(\.\d{1,2})?$/.test(s)?Math.round(+s*100):NaN};
+let ref,data,edit=null,open=null,confirmDel=null,busy=false;
+const say=t=>{$('msg').textContent=t};
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+const MOIS=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+const COURT=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+$('mm').replaceChildren(...['Choisir',...MOIS].map((t,i)=>{const o=el('option',t);o.value=i?String(i).padStart(2,'0'):'';return o}));
+const moisDe=v=>v.mois||v.date.slice(0,7);
+const num=c=>(c/100).toLocaleString('fr-FR',{minimumFractionDigits:2});
+const court=d=>fr(d).slice(0,6)+d.slice(2,4);
+function reset(){edit=null;$('montant').value='';$('date').value='';$('mm').value='';$('aa').value=today().slice(0,4);$('ftitle').textContent='Ajouter un versement';$('save').textContent='Ajouter';$('cancel').hidden=true}
+let editRefs=false;
+function renderRefs(){
+  const refs=data.refs||[];$('refbox').hidden=!refs.length;
+  if(editRefs)return;
+  $('refs').replaceChildren(...refs.map(x=>{
+    const row=el('div','','refrow'),t=el('div'),n=el('strong',x.v),b=el('button','Copier','alt');b.type='button';
+    t.append(el('div',x.l,'sub'),n);
+    b.onclick=async()=>{try{await navigator.clipboard.writeText(x.v);b.textContent='Copié'}catch(e){getSelection().selectAllChildren(n);b.textContent='Sélectionné'}setTimeout(()=>b.textContent='Copier',2000)};
+    row.append(t,b);return row}));
+}
+$('refedit').onclick=async()=>{
+  if(!editRefs){editRefs=true;$('refedit').textContent='Enregistrer la référence';
+    $('refs').replaceChildren(...data.refs.map((x,i)=>{const l=el('label',x.l),n=el('input');n.id='ref'+i;n.value=x.v;l.append(n);return l}));return}
+  const refs=data.refs.map((x,i)=>({l:x.l,v:$('ref'+i).value.trim()}));
+  if(await write(data.versements,'Référence enregistrée.',refs)){editRefs=false;$('refedit').textContent='Corriger la référence';renderRefs()}
+};
+function render(){
+  renderRefs();
+  const asc=[...data.versements].sort((a,b)=>a.date.localeCompare(b.date));
+  let cum=0;const rows=asc.map(v=>{cum+=v.c;return{...v,cum,reste:data.total-cum}});
+  const reste=data.total-cum;
+  $('reste').textContent=eur(Math.max(reste,0));
+  $('bar').value=Math.min(cum/data.total,1);
+  $('paye').textContent=`${eur(cum)} remboursés sur ${eur(data.total)} (${Math.floor(cum/data.total*100)} %)`;
+  $('htitle').textContent=`Livre de comptes (${rows.length} versements)`;
+  const line=cells=>{const tr=el('tr');cells.forEach(c=>{const td=el('td');td.append(c);tr.append(td)});return tr};
+  const trs=[line(['Départ','','',num(data.total),num(data.total)])];
+  rows.forEach(v=>{
+    const mo=moisDe(v),b=el('button',COURT[+mo.slice(5)-1]+' '+mo.slice(2,4));b.type='button';
+    b.onclick=()=>{open=open===v.id?null:v.id;confirmDel=null;render()};
+    trs.push(line([b,court(v.date),'−'+num(v.c),'',num(v.reste)]));
+    if(open===v.id){const tr=el('tr'),td=el('td'),a=el('div','','acts'),m=el('button','Modifier','alt'),d=el('button',confirmDel===v.id?'Confirmer la suppression':'Supprimer','del');td.colSpan=5;m.type=d.type='button';
+      m.onclick=()=>{edit=v.id;$('montant').value=String(v.c/100).replace('.',',');$('date').value=v.date;$('mm').value=mo.slice(5);$('aa').value=mo.slice(0,4);$('ftitle').textContent='Modifier le versement';$('save').textContent='Enregistrer';$('cancel').hidden=false;$('form').scrollIntoView({block:'center'})};
+      d.disabled=busy;d.onclick=async()=>{if(confirmDel!==v.id){confirmDel=v.id;return render()}if(await write(data.versements.filter(x=>x.id!==v.id),'Versement supprimé.')){if(edit===v.id)reset()}};
+      a.append(m,d);td.append(a);tr.append(td);trs.push(tr)}
+  });
+  trs.push(line(['Total','',`−${num(cum)}`,num(data.total),num(reste)]));
+  $('list').replaceChildren(...trs);
+}
+async function write(versements,ok,refs=data.refs){
+  if(busy)return false;busy=true;$('save').disabled=true;say('Enregistrement…');
+  try{const next={...data,versements};if(refs)next.refs=refs;await ref.set(next);data=next;say(ok);return true}
+  catch(e){say("Pas enregistré. Vérifie ta connexion et réessaie.");return false}
+  finally{busy=false;$('save').disabled=false;render()}
+}
+$('form').onsubmit=async e=>{
+  e.preventDefault();$('save').after($('msg'));const c=parse($('montant').value),date=$('date').value;
+  const mm=$('mm').value,aa=$('aa').value.trim();
+  if(!(c>0)||!date||!mm||!/^20\d\d$/.test(aa))return say('Remplis le montant, la date exacte, le mois et l’année.');
+  const others=data.versements.filter(v=>v.id!==edit);
+  if(c>data.total-others.reduce((s,v)=>s+v.c,0))return say('Ce montant dépasse ce qui reste à rembourser.');
+  if(await write([...others,{id:edit||Date.now().toString(36),date,c,mois:aa+'-'+mm}],`Enregistré : ${eur(c)} le ${fr(date)}.`))reset();
+};
+$('cancel').onclick=reset;
+const KEY='remboursement_v1';
+const valide=d=>d&&Number.isInteger(d.total)&&d.total>0&&Array.isArray(d.versements)&&d.versements.every(v=>v&&typeof v.id==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v.date)&&Number.isInteger(v.c)&&v.c>0)&&(!d.refs||Array.isArray(d.refs));
+ref={set:async x=>localStorage.setItem(KEY,JSON.stringify(x))};
+function montrer(){const ok=!!data;$('app').hidden=!ok;$('app').style.display=ok?'flex':'none';$('vide').hidden=ok;if(ok){editRefs=false;$('refedit').textContent='Corriger la référence';open=null;reset();render()}}
+async function importer(texte){
+  let d;try{d=JSON.parse(texte)}catch(e){}
+  if(!valide(d))return say("Ce fichier n'est pas une sauvegarde de l'appli.");
+  try{await ref.set(d)}catch(e){return say('Impossible d’enregistrer sur ce téléphone.')}
+  data=d;montrer();say('Sauvegarde chargée.');
+}
+document.querySelectorAll('.fichier').forEach(f=>f.onchange=async()=>{const x=f.files[0];if(!x)return;const t=await x.text();f.value='';
+  if(data){$('confirm').hidden=false;$('oui').onclick=()=>{$('confirm').hidden=true;importer(t)};$('non').onclick=()=>{$('confirm').hidden=true}}else importer(t)});
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='sauvegarde-remboursement-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);say('Sauvegarde créée : vérifie tes téléchargements.')};
+try{const d=JSON.parse(localStorage.getItem(KEY));if(valide(d))data=d;say('')}catch(e){say('Lecture impossible sur ce téléphone.')}
+montrer();
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body></html>
